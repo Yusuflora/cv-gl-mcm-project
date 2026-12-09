@@ -56,6 +56,7 @@ def make_loader(root, tf, k, seed, bs, workers):
     return DataLoader(ds, batch_size=bs, shuffle=False, num_workers=workers)
 
 
+# [Report V-B, X] ODIN: input perturbation (sign of gradient / channel std) + temperature T
 def odin_score(model, x, std, T, eps):
     x = x.clone().requires_grad_(True)
     logits = model(x) / T
@@ -76,7 +77,9 @@ def extract(model, loader, std, args):
         images = images.to(DEVICE)
         with torch.no_grad():
             logits = model(images).float()
+            # [Report V-B, X] MSP = max softmax(logits)
             msp.append(F.softmax(logits, dim=1).max(dim=1).values.cpu().numpy())
+            # [Report V-B, X] Energy = logsumexp(logits)
             energy.append(torch.logsumexp(logits, dim=1).cpu().numpy())
         if not args.skip_odin:
             odin.append(odin_score(model, images, std, args.odin_T, args.odin_eps).cpu().numpy())
