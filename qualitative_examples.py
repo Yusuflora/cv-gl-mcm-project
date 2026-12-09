@@ -44,6 +44,7 @@ with torch.no_grad():
 
 # thresholds that keep 95% of the ID images (same operating point as FPR95)
 idr = np.load("results_raw/COCO_single/CLIP_ViT-B_16_final/ID.npz")
+# [Report VIII-D] 95%-ID thresholds (same operating point as FPR95)
 thr_m = np.percentile(idr["g_1"], 5)
 thr_gl = np.percentile(idr["g_1"] + idr["l_1"], 5)
 
