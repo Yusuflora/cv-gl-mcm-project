@@ -215,6 +215,7 @@ class ResidualAttentionBlock(nn.Module):
         return self.attn(x, x, x, need_weights=True, attn_mask=self.attn_mask)[1]
 
     def forward(self, x: torch.Tensor, return_attention: bool = False):
+        # [Report II-B] local branch: each patch passes its own value vector through out_proj (no attention mixing)
         y = self.ln_1(x)
         y = y.permute(1, 0, 2)
         y = F.linear(y, self.attn.in_proj_weight, self.attn.in_proj_bias)
@@ -225,9 +226,11 @@ class ResidualAttentionBlock(nn.Module):
         v = v.permute(1, 0, 2)
         q = q.permute(1, 0, 2)
         k = k.permute(1, 0, 2)
+        # [Report II-B] residual connection + MLP applied to the unmixed value path
         v += x
         v = v + self.mlp(self.ln_2(v))
 
+        # normal CLIP path (attention mixing) -> used for the global CLS feature
         x = x + self.attention(self.ln_1(x))
         x = x + self.mlp(self.ln_2(x))
 
@@ -282,6 +285,7 @@ class VisionTransformer(nn.Module):
         k = k.permute(1, 0, 2)
         v = v.permute(1, 0, 2)
 
+        # [Report II-B] local feature map: ln_post on value tokens, CLS removed, reshaped to 14x14
         v = self.ln_post(v)
 
         q = q[:, 1:]
@@ -292,10 +296,12 @@ class VisionTransformer(nn.Module):
         B, _, C = out.shape
         v = v.reshape(B, hw_shape[0], hw_shape[1], C).contiguous()
 
+        # [Report II-A/II-B] global feature f(x) from the CLS token
         x = self.ln_post(x[:, 0, :])
 
         if self.proj is not None:
             x = x @ self.proj
+            # [Report II-B] local features projected into the image-text space -> [B,14,14,D]
             feat = v @ self.proj
         return x, feat
 
