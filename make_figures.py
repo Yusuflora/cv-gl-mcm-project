@@ -179,6 +179,7 @@ def fig03_temperature():
     fig.tight_layout(rect=(0, 0, 1, 0.95)); fig.savefig(f"{OUT}/fig03_temperature_tau1_vs_tau001.png", bbox_inches="tight"); plt.close(fig)
 
 
+# [Report VIII-E, Table VII, Fig. 9] lambda sweep 0-3 recomputed from the raw scores
 def fig04_lambda():
     """Extra analysis: weight lambda of the local score (lambda=0 is exactly MCM)."""
     lams = np.r_[0, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3]
