@@ -37,6 +37,7 @@ def parse():
     p.add_argument('-b', '--batch-size', type=int, default=32)
     p.add_argument('--workers', type=int, default=2)
     p.add_argument('--CLIP_ckpt', default='ViT-B/16', choices=['ViT-B/16', 'RN50', 'RN101'])
+    # [Report IX, Concept 2] temperature tau values (1 = main, 0.01 = ablation)
     p.add_argument('--Ts', default='1', help='comma separated temperatures, e.g. 1,0.01')
     p.add_argument('--lambda_local', type=float, default=None, help='default 1.0 (COCO/VOC), 0.5 (ImageNet)')
     p.add_argument('--out_list', default='', help='comma separated OOD sets')
@@ -46,6 +47,7 @@ def parse():
     p.add_argument('--model', default='CLIP')
     a = p.parse_args()
     a.Ts = [float(t) for t in a.Ts.split(',')]
+    # [Report II-A, Table I] lambda: 0.5 for ImageNet, 1.0 for COCO/VOC
     if a.lambda_local is None:
         a.lambda_local = 0.5 if a.in_dataset == 'ImageNet' else 1.0
     a.CLIP_ckpt_name = a.CLIP_ckpt.replace('/', '_')
@@ -67,18 +69,23 @@ def extract(net, loader, text_feats, Ts):
         images = images.to(DEVICE)
         gf, lf = net.encode_image(images)
         gf = gf.float(); lf = lf.float()
+        # [Report II-A] L2 normalisation; the dot products below are cosine similarities s_i
         gf = gf / gf.norm(dim=-1, keepdim=True)
         lf = lf / lf.norm(dim=-1, keepdim=True)
         og = gf @ text_feats.T
         ol = lf @ text_feats.T
         for T in Ts:
+            # [Report II-A, Concept 2] division by T = temperature scaling of the softmax
+            # [Report II-A] MCM: softmax over classes, then max over classes -> one value per image
             out[f'g_{tkey(T)}'].append(F.softmax(og / T, dim=1).max(dim=1).values.cpu().numpy())
+            # [Report II-A] L-MCM: softmax per patch, flatten [B,196,K] -> max over patches and classes
             out[f'l_{tkey(T)}'].append(F.softmax(ol / T, dim=-1).flatten(1).max(dim=1).values.cpu().numpy())
         del images, gf, lf, og, ol
         torch.mps.empty_cache()
     return {k: np.concatenate(v) for k, v in out.items()}
 
 
+# [Report IV-A] raw scores stored once -> every method/tau/lambda is evaluated on the same images
 def cached(path, fn):
     if os.path.exists(path):
         print(f'[cache] {path}')
@@ -89,6 +96,7 @@ def cached(path, fn):
     return res
 
 
+# [Report II-A, VIII, Concept 1] MCM = g (no local), L-MCM = l, GL-MCM = g + lambda*l (with local)
 def scores_from_raw(raw, T, lam):
     g, l = raw[f'g_{tkey(T)}'], raw[f'l_{tkey(T)}']
     return {'MCM': g, 'L-MCM': l, 'GL-MCM': g + lam * l}   # higher = more in-distribution
@@ -110,6 +118,7 @@ def main():
         out_datasets = args.out_list.split(',')
 
     test_labels = get_test_labels(args)
+    # [Report II-A] text features g(c_i) from the prompt 'a photo of a {class}', computed once
     text_inputs = clip.tokenize([f"a photo of a {c}" for c in test_labels]).to(DEVICE)
     with torch.no_grad():
         text_feats = net.encode_text(text_inputs).float()
@@ -128,6 +137,7 @@ def main():
             'VOC_single': ['iNaturalist', 'SUN', 'Texture', 'IN22k', 'ood_coco'], 'ImageNet': ['iNaturalist', 'SUN', 'places365', 'Texture']}[args.in_dataset]
 
     # advance the numpy random state exactly as a single full run would have done (see --burn)
+    # [Report IV-A] burn: keep random OOD subsets identical across separate runs
     for ood in (args.burn.split(',') if args.burn else []):
         set_ood_loader_ImageNet(args, ood, preprocess, root=args.root_dir)
         print(f'[burn] random subset draw advanced for {ood}')
@@ -154,6 +164,7 @@ def write_outputs(args, id_raw, ood_raw):
         for ood in done:
             sout = scores_from_raw(ood_raw[ood], T, args.lambda_local)
             for s in sid:
+                # [Report III] FPR95 / AUROC / AUPR per OOD set; AVG row is added in save_as_dataframe
                 auroc, aupr, fpr = get_measures(sid[s], sout[s])
                 res[s][0].append(fpr); res[s][1].append(auroc); res[s][2].append(aupr)
         for s in sid:
