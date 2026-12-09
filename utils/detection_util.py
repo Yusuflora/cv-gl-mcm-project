@@ -36,6 +36,7 @@ def stable_cumsum(arr, rtol=1e-05, atol=1e-08):
     return out
 
 
+# [Report III] FPR95: FPR at the threshold where TPR (ID recall) = 0.95
 def fpr_and_fdr_at_recall(y_true, y_score, recall_level=0.95, pos_label=None):
     classes = np.unique(y_true)
     if (pos_label is None and
@@ -79,6 +80,7 @@ def fpr_and_fdr_at_recall(y_true, y_score, recall_level=0.95, pos_label=None):
     return fps[cutoff] / (np.sum(np.logical_not(y_true)))   # , fps[cutoff]/(fps[cutoff] + tps[cutoff])
 
 
+# [Report III] ID = positive class, higher score = more ID; returns AUROC, AUPR, FPR95
 def get_measures(_pos, _neg, recall_level=0.95):
     pos = np.array(_pos[:]).reshape((-1, 1))
     neg = np.array(_neg[:]).reshape((-1, 1))
