@@ -6,7 +6,12 @@ In the midterm version the key parts of GL-MCM were hidden inside other code:
     every layer computed them although only the last layer's result was used,
   - the scores were one-line expressions inside extract() / scores_from_raw() of eval_all_scores.py.
 Here every step of the method is its own function, so what GL-MCM does is visible in the code.
-Each function marked "Block 1" ... "Block 11" is one block of the block diagram (reimplementation/block_diagram.png).
+The functions are nested in the same way as the blocks of the block diagram (reimplementation/block_diagram.png):
+  Block 1  encode_class_prompts()
+  Block 2  encode_image()       -> 2.1 embed_patches(), 2.2 run_first_layers(), 2.3 global_feature(), 2.4 local_features()
+  Block 3  gl_mcm_score()       -> 3.1 mcm_score(), 3.2 l_mcm_score(), 3.3 combine_scores()
+           mcm_score() and l_mcm_score() each use cosine_similarity() and temperature_softmax()
+  Block 4  evaluate()
 
 The CLIP weights and the data loaders are the same as in the midterm code.
 Outputs: results/<ID>/<SCORE>/CLIP_<ckpt>_T_<T>_ID_<name>/<name>.csv (same layout as before)
@@ -53,17 +58,19 @@ def parse():
     return a
 
 
-# ---- Block 1: text side ------------------------------------------------------------------------
+# ==== Block 1: text encoder ======================================================================
 def encode_class_prompts(net, class_names):
-    """class names (K) -> text features g(c_i), L2-normalised, [K, D]"""
-    prompts = [f"a photo of a {c}" for c in class_names]
-    tokens = clip.tokenize(prompts).to(net.visual.conv1.weight.device)
+    """class names (K) -> text features g(c_i), L2-normalised, [K, D]
+    step 1: one prompt per class, step 2: tokenize, step 3: CLIP text encoder, step 4: L2 normalisation"""
+    prompts = [f"a photo of a {c}" for c in class_names]          # step 1
+    tokens = clip.tokenize(prompts).to(net.visual.conv1.weight.device)   # step 2
     with torch.no_grad():
-        text_features = net.encode_text(tokens).float()
-    return text_features / text_features.norm(dim=-1, keepdim=True)
+        text_features = net.encode_text(tokens).float()          # step 3
+    return text_features / text_features.norm(dim=-1, keepdim=True)     # step 4
 
 
-# ---- Block 2: image -> patch tokens -------------------------------------------------------------
+# ==== Block 2: image encoder (global feature for MCM and local features for L-MCM) =================
+# ---- Block 2.1: image -> patch tokens -----------------------------------------------------------
 def embed_patches(visual, images):
     """images [B, 3, 224, 224] -> tokens [B, 1 + 14*14, W] (CLS token first, then one token per 16x16 patch)"""
     x = visual.conv1(images.type(visual.conv1.weight.dtype))      # [B, W, 14, 14]
@@ -75,7 +82,7 @@ def embed_patches(visual, images):
     return visual.ln_pre(x), grid
 
 
-# ---- Block 3: all transformer layers except the last one ----------------------------------------
+# ---- Block 2.2: all transformer layers except the last one --------------------------------------
 def run_first_layers(visual, tokens):
     """tokens [B, 197, W] -> tokens [B, 197, W] after transformer layers 1-11 (normal CLIP: attention + MLP)"""
     x = tokens.permute(1, 0, 2)                                   # the CLIP layers expect [197, B, W]
@@ -85,7 +92,7 @@ def run_first_layers(visual, tokens):
     return x.permute(1, 0, 2)
 
 
-# ---- Block 4: global feature (used by MCM) ------------------------------------------------------
+# ---- Block 2.3: global feature (used by MCM) ----------------------------------------------------
 def global_feature(visual, tokens):
     """tokens [B, 197, W] -> global feature f(x) [B, D]
     last transformer layer as in normal CLIP: every token is mixed with all others by attention, then the CLS token is taken"""
@@ -97,7 +104,7 @@ def global_feature(visual, tokens):
     return visual.ln_post(cls) @ visual.proj
 
 
-# ---- Block 5: local features (used by L-MCM) ----------------------------------------------------
+# ---- Block 2.4: local features (used by L-MCM) --------------------------------------------------
 def local_features(visual, tokens, grid):
     """tokens [B, 197, W] -> local features [B, 14, 14, D], one feature per patch
     last transformer layer WITHOUT attention mixing: each patch keeps only its own value vector,
@@ -116,7 +123,17 @@ def local_features(visual, tokens, grid):
     return v.reshape(v.shape[0], grid[0], grid[1], -1)
 
 
-# ---- Block 6: cosine similarity -----------------------------------------------------------------
+def encode_image(visual, images):
+    """Block 2: images [B, 3, 224, 224] -> global feature f(x) [B, D], local features [B, 14, 14, D]"""
+    tokens, grid = embed_patches(visual, images)                  # Block 2.1
+    tokens = run_first_layers(visual, tokens)                     # Block 2.2
+    f_global = global_feature(visual, tokens)                     # Block 2.3
+    f_local = local_features(visual, tokens, grid)                # Block 2.4
+    return f_global, f_local
+
+
+# ==== Block 3: GL-MCM score =======================================================================
+# ---- used inside Block 3.1 and Block 3.2: cosine similarity -------------------------------------
 def cosine_similarity(image_features, text_features):
     """features [..., D], text features [K, D] -> s_i = cos(feature, g(c_i)) [..., K]"""
     image_features = image_features.float()
@@ -124,53 +141,60 @@ def cosine_similarity(image_features, text_features):
     return image_features @ text_features.T
 
 
-# ---- Block 7: softmax with temperature ----------------------------------------------------------
+# ---- used inside Block 3.1 and Block 3.2: softmax with temperature ------------------------------
 def temperature_softmax(similarities, T):
     """similarities [..., K] -> exp(s_i / T) / sum_j exp(s_j / T) over the K classes [..., K]"""
     return F.softmax(similarities / T, dim=-1)
 
 
-# ---- Block 8: MCM -------------------------------------------------------------------------------
-def mcm_score(global_probs):
-    """[B, K] -> S_MCM [B]: highest class probability of the whole image"""
-    return global_probs.max(dim=-1).values
+# ---- Block 3.1: MCM (global) --------------------------------------------------------------------
+def mcm_score(f_global, text_features, T):
+    """global feature f(x) [B, D], text features [K, D] -> S_MCM [B]
+    S_MCM = max_i  exp(s_i / T) / sum_j exp(s_j / T),  s_i = cos(f(x), g(c_i))"""
+    s = cosine_similarity(f_global, text_features)               # step 1: s_i [B, K]
+    p = temperature_softmax(s, T)                                 # step 2: class probabilities [B, K]
+    return p.max(dim=-1).values                                   # step 3: highest class probability [B]
 
 
-# ---- Block 9: L-MCM -----------------------------------------------------------------------------
-def l_mcm_score(local_probs):
-    """[B, 14, 14, K] -> S_L-MCM [B]: highest class probability over all patches and classes"""
-    return local_probs.flatten(1).max(dim=1).values
+# ---- Block 3.2: L-MCM (local) -------------------------------------------------------------------
+def l_mcm_score(f_local, text_features, T):
+    """local features [B, 14, 14, D], text features [K, D] -> S_L-MCM [B]
+    S_L-MCM = max over patches h, w and classes i of  exp(s_i^hw / T) / sum_j exp(s_j^hw / T)"""
+    s = cosine_similarity(f_local, text_features)                # step 1: s_i per patch [B, 14, 14, K]
+    p = temperature_softmax(s, T)                                 # step 2: class probabilities per patch [B, 14, 14, K]
+    return p.flatten(1).max(dim=1).values                         # step 3: highest probability over patches and classes [B]
 
 
-# ---- Block 10: GL-MCM ---------------------------------------------------------------------------
-def gl_mcm_score(s_mcm, s_lmcm, lambda_local):
+# ---- Block 3.3: global + local ------------------------------------------------------------------
+def combine_scores(s_mcm, s_lmcm, lambda_local):
     """S_GL-MCM = S_MCM + lambda * S_L-MCM (higher = more in-distribution)"""
     return s_mcm + lambda_local * s_lmcm
 
 
-# ---- Block 11: evaluation -----------------------------------------------------------------------
+def gl_mcm_score(f_global, f_local, text_features, T, lambda_local):
+    """Block 3: features of B images -> S_MCM, S_L-MCM, S_GL-MCM, each [B]"""
+    s_mcm = mcm_score(f_global, text_features, T)                 # Block 3.1
+    s_lmcm = l_mcm_score(f_local, text_features, T)               # Block 3.2
+    s_glmcm = combine_scores(s_mcm, s_lmcm, lambda_local)         # Block 3.3
+    return s_mcm, s_lmcm, s_glmcm
+
+
+# ==== Block 4: evaluation =========================================================================
 def evaluate(id_scores, ood_scores):
-    """ID scores, OOD scores -> FPR95, AUROC, AUPR (ID = positive class)"""
+    """ID scores, OOD scores -> FPR95, AUROC, AUPR (ID = positive class)
+    get_measures() labels ID images 1 and OOD images 0 and computes the three metrics from the scores"""
     auroc, aupr, fpr95 = get_measures(id_scores, ood_scores)
     return fpr95, auroc, aupr
 
 
 def score_images(net, loader, text_features, T, lambda_local):
-    """runs blocks 2-10 on every image of a loader -> {'MCM': [N], 'L-MCM': [N], 'GL-MCM': [N]}"""
-    visual = net.visual
+    """runs Block 2 and Block 3 on every image of a loader -> {'MCM': [N], 'L-MCM': [N], 'GL-MCM': [N]}"""
     out = {'MCM': [], 'L-MCM': [], 'GL-MCM': []}
     with torch.no_grad():
         for images, *_ in tqdm(loader, total=len(loader)):
             images = images.to(DEVICE)
-            tokens, grid = embed_patches(visual, images)
-            tokens = run_first_layers(visual, tokens)
-            f_global = global_feature(visual, tokens)
-            f_local = local_features(visual, tokens, grid)
-            p_global = temperature_softmax(cosine_similarity(f_global, text_features), T)
-            p_local = temperature_softmax(cosine_similarity(f_local, text_features), T)
-            s_mcm = mcm_score(p_global)
-            s_lmcm = l_mcm_score(p_local)
-            s_glmcm = gl_mcm_score(s_mcm, s_lmcm, lambda_local)
+            f_global, f_local = encode_image(net.visual, images)
+            s_mcm, s_lmcm, s_glmcm = gl_mcm_score(f_global, f_local, text_features, T, lambda_local)
             out['MCM'].append(s_mcm.cpu().numpy())
             out['L-MCM'].append(s_lmcm.cpu().numpy())
             out['GL-MCM'].append(s_glmcm.cpu().numpy())
