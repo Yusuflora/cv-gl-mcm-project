@@ -14,7 +14,6 @@ Renk kuralı (tüm şekillerde aynı): **MCM mavi, L-MCM turuncu, GL-MCM yeşil.
 | `docs/DOSYA_VE_GORSEL_REHBERI.md` | Bu dosya |
 | `docs/KARARLAR_VE_NOTLAR.md` | Proje boyunca alınan kararların ham notları (bazı maddeler sonradan güncellendi; çelişki varsa PROJE_ACIKLAMASI geçerlidir) |
 | `docs/RESULT_TABLES.md` | `make_tables.py` çıktısı: tüm tablolar |
-| `docs/AGENT_PROMPT.md` | Yapay zekâ ajanına verilecek hazır talimat |
 | `DATASETS.md` | Veri setleri nereden indirilir / nasıl yerleştirilir |
 | `requirements.txt` | Sürümler |
 | `eval_all_scores.py` | CLIP ile MCM/L-MCM/GL-MCM tek geçişli değerlendirme (ana kod) |

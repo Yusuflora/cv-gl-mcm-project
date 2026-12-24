@@ -1,8 +1,8 @@
 # GL-MCM projesi: baştan sona açıklama (COME421 Midterm)
 
-> Bu dosya, projeyi hiç görmemiş birinin (ya da onun yapay zeka asistanının) **ödev raporunu yazabilmesi** için hazırlandı.
+> Bu dosya, projeyi hiç görmemiş birinin **ödev raporunu yazabilmesi** için hazırlandı.
 > Önce her şey sade dille anlatılır, sonra ayrıntıya girilir. Sayıların tamamı bu repodaki dosyalardan gelir (`results/`, `tables/`, `docs/RESULT_TABLES.md`).
-> Yardımcı dosyalar: `docs/DOSYA_VE_GORSEL_REHBERI.md` (her dosya ve her grafik ne), `docs/KARARLAR_VE_NOTLAR.md` (verilen kararların günlüğü), `docs/AGENT_PROMPT.md` (yapay zekaya verilecek talimat), `DATASETS.md` (veri setleri).
+> Yardımcı dosyalar: `docs/DOSYA_VE_GORSEL_REHBERI.md` (her dosya ve her grafik ne), `docs/KARARLAR_VE_NOTLAR.md` (verilen kararların günlüğü), `DATASETS.md` (veri setleri).
 
 ---------------------------------------------------------------------------------------------------
 
@@ -318,7 +318,7 @@ Baseline ayrıntıları (bölüm 3 adım 10 ve `docs/KARARLAR_VE_NOTLAR.md` 10-1
 
 ---------------------------------------------------------------------------------------------------
 
-## 9. Rapor iskeleti ve yazım kuralları (kızlar ve onların yapay zekâ ajanları için)
+## 9. Rapor iskeleti ve yazım kuralları
 
 ### 9.1 Önerilen bölümler
 1. Kapak sayfası: üniversite, ders (COME421/1 Introduction to Computer Vision), vize ödevi, makale adı, ekip üyelerinin her biri için ad soyad + öğrenci numarası (eksik üye = sıfır), tarih. Öğretim üyesi: Asst. Prof. Dr. Gamze Uslu.
@@ -338,7 +338,7 @@ Baseline ayrıntıları (bölüm 3 adım 10 ve `docs/KARARLAR_VE_NOTLAR.md` 10-1
 15. Ek: kod listesi, depo bağlantısı (GitHub).
 
 ### 9.2 Yazım kuralları (kullanıcı ile varılan kararlar)
-- Rapor ekibin kendi cümleleriyle, sade ve doğal bir akademik dille yazılmalı (kalıp cümle, gereksiz abartı ve aşırı madde işaretlendirme yok). Yapay zekâ kullanımı dersin kuralına uygun olmalı ve ekip her cümleyi anlayıp sahiplenmelidir. Uzunluk dolgu cümleyle değil, kod ve çıktı açıklamaları, tablolar ve çok sayıda grafikle sağlanmalı.
+- Rapor ekibin kendi cümleleriyle, sade ve doğal bir akademik dille yazılmalı (kalıp cümle, gereksiz abartı ve aşırı madde işaretlendirme yok). Ekip her cümleyi anlayıp sahiplenmelidir. Uzunluk dolgu cümleyle değil, kod ve çıktı açıklamaları, tablolar ve çok sayıda grafikle sağlanmalı.
 - Rakamlar yalnızca bu pakette bulunanlardır (`docs/RESULT_TABLES.md`, `tables/`, `results/**.csv`). Yeni rakam uydurulmaz, yuvarlama değiştirilmez.
 - "Geliştirdik" DENMEZ. Doğrusu: "makalenin yöntemini uyguladık ve iki bileşenin (yerel özellik, sıcaklık) etkisini ablation olarak ölçtük."
 - Uygulanmayan yöntemler (ViM, KNN, NPOS, CoOp, LoCoOp) uygulanmış gibi yazılmaz; makaledeki değerler "makaleden alındı" diye etiketlenir.
@@ -348,7 +348,6 @@ Baseline ayrıntıları (bölüm 3 adım 10 ve `docs/KARARLAR_VE_NOTLAR.md` 10-1
 - İstisnalar (COCO Texture, SUN'da L-MCM, ODIN uyumsuzluğu) gizlenmez.
 - "Yorum/olası neden" olarak işaretlenen cümleler nedensel iddia gibi yazılmaz.
 - Metin dili: ekip karar verir (ödev İngilizce makale üzerine; ders dili ve hocanın tercihini kontrol edin).
-- Dersin yapay zekâ kullanım kuralını kontrol edin ve ona göre davranın.
 
 ---------------------------------------------------------------------------------------------------
 
